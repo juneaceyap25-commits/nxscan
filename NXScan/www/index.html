@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NX Scan</title>
+<meta name="claude:search" content="A phone scanner app for a fuel-injected scooter that connects to a Bluetooth LE ELM327 adapter. It shows live gauges for engine speed, road speed, coolant temperature, throttle and battery voltage, reads and clears fault codes, and logs a ride. Dark dashboard look with large condensed numerals, similar to an OBD2 diagnostic app.">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0e1622">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0e1622;--panel:#16212f;--line:#24334a;--ink:#eef2f7;--dim:#93a1b5;--acc:#ff6b2c;--ok:#3fcf8e;--bad:#ff4d5e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Barlow Condensed",Barlow,sans-serif}
+button{font:600 16px Barlow,sans-serif;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#1a0c04}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+main{max-width:1100px;margin:0 auto;padding:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between;margin-bottom:14px}
+header h1{margin:0;font-size:40px;line-height:1.05}
+header h1 span{color:var(--acc)}
+#st{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:15px}
+#dot{width:12px;height:12px;border-radius:50%;background:var(--bad)}
+.bar{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+</style>
+<main>
+<header>
+  <h1>NX<span>Scan</span></h1>
+  <div id="st"><i id="dot"></i><span id="stt">Not connected</span></div>
+</header>
+<div class="bar">
+  <button class="pri" id="bConn">Connect adapter</button>
+  <button id="bDemo">Demo mode</button>
+  <button id="bStop" disabled>Disconnect</button>
+  <button id="bInst" hidden>Install app</button>
+</div>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px}
+@media(max-width:720px){.hero{grid-template-columns:minmax(0,1fr)}}
+.dial{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px;display:grid;place-items:center}
+.dial svg{width:100%;max-width:420px;height:auto}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.g{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.g small{color:var(--dim);font-size:14px}
+.g .num{font-size:42px;line-height:1;font-weight:700;margin-top:4px}
+.g .num u{text-decoration:none;font-size:18px;color:var(--dim);margin-left:4px;font-weight:500}
+.g .na{color:var(--dim)}
+.meter{height:6px;background:var(--line);border-radius:3px;margin-top:8px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+</style>
+<section class="hero">
+  <div class="dial">
+    <svg viewBox="0 0 300 220" aria-label="Engine speed dial">
+      <path d="M40 180 A115 115 0 1 1 260 180" fill="none" stroke="#24334a" stroke-width="18" stroke-linecap="round"/>
+      <path id="arc" d="M40 180 A115 115 0 1 1 260 180" fill="none" stroke="#ff6b2c" stroke-width="18" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/>
+      <text id="rpm" x="150" y="140" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="64" fill="#eef2f7">—</text>
+      <text x="150" y="170" text-anchor="middle" font-family="Barlow" font-size="16" fill="#93a1b5">RPM</text>
+      <text id="spd" x="150" y="208" text-anchor="middle" font-family="Barlow Condensed" font-weight="700" font-size="26" fill="#ff6b2c">— km/h</text>
+    </svg>
+  </div>
+  <div class="grid" id="gauges"></div>
+</section>
+
+<style>
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+@media(max-width:720px){.cols{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px}
+.card h2{margin:0 0 8px;font-size:28px;line-height:1.05}
+.card p{color:var(--dim);margin:4px 0 12px}
+.row{display:flex;flex-wrap:wrap;gap:10px}
+.dtc{border-top:1px solid var(--line);padding:10px 0;display:flex;gap:12px}
+.dtc b{font-family:"Barlow Condensed";font-size:24px;color:var(--acc);flex:none;width:80px}
+.trip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0}
+.trip div{border:1px solid var(--line);border-radius:10px;padding:8px}
+.trip .num{font-size:28px;font-weight:700}
+.trip small{color:var(--dim);font-size:13px}
+#log{font:13px/1.4 ui-monospace,monospace;color:var(--dim);background:#0a1019;border-radius:10px;padding:10px;height:150px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#dlg{position:fixed;inset:0;background:#000a;display:none;place-items:center;padding:16px}
+#dlg>div{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;max-width:420px}
+</style>
+<section class="cols">
+  <div class="card">
+    <h2>Fault codes</h2>
+    <p>Reads stored and pending codes from the engine computer (ECU). Clearing a code also turns off the engine light.</p>
+    <div class="row">
+      <button id="bRead" disabled>Read codes</button>
+      <button id="bClear" disabled>Clear codes</button>
+    </div>
+    <div id="dtcs"><p>No scan yet.</p></div>
+  </div>
+  <div class="card">
+    <h2>Ride log</h2>
+    <p>Records one sample a second while connected.</p>
+    <div class="row">
+      <button id="bRec" disabled>Start recording</button>
+      <button id="bCopy" disabled>Copy CSV</button>
+      <button id="bReset">Reset trip</button>
+    </div>
+    <div class="trip">
+      <div><small>Top speed</small><div class="num" id="tMax">0</div></div>
+      <div><small>Peak RPM</small><div class="num" id="tRpm">0</div></div>
+      <div><small>Samples</small><div class="num" id="tN">0</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="cols">
+  <div class="card">
+    <h2>Before you connect</h2>
+    <p>1. Your NMAX has a 3-pin Yamaha diagnostic plug, usually under the seat. Get a 3-pin to OBD2 (16-pin) adapter cable.<br>2. Use a <b>Bluetooth LE</b> ELM327 adapter (Vgate iCar Pro BLE, vLinker, Veepeak BLE). Older "Classic Bluetooth" adapters can't be reached from a browser.<br>3. Turn the ignition ON; you don't need to start the engine. Tap Connect and pick your adapter (a JF327 often shows up as "OBDII" or "JF327"). Allow Bluetooth and Nearby devices when Android asks.</p>
+    <p>Scooter ECUs report fewer values than cars. Gauges your ECU doesn't support show a dash.</p>
+  </div>
+  <div class="card">
+    <h2>Adapter log</h2>
+    <div id="log"></div>
+  </div>
+</section>
+</main>
+
+<div id="dlg" role="dialog" aria-modal="true"><div>
+  <h2 style="margin:0 0 8px">Clear fault codes?</h2>
+  <p style="color:var(--dim)">This erases stored codes and resets the engine light. Fix the cause first, or the code will come back. Do this with the engine off and the ignition on.</p>
+  <div class="row"><button class="pri" id="dYes">Clear</button><button id="dNo">Cancel</button></div>
+</div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const G=[
+ {k:'cool',pid:'05',n:'Coolant temp',u:'°C',max:120,f:b=>b[0]-40},
+ {k:'iat',pid:'0F',n:'Intake air',u:'°C',max:80,f:b=>b[0]-40},
+ {k:'tps',pid:'11',n:'Throttle',u:'%',max:100,f:b=>Math.round(b[0]*100/255)},
+ {k:'load',pid:'04',n:'Engine load',u:'%',max:100,f:b=>Math.round(b[0]*100/255)},
+ {k:'map',pid:'0B',n:'Intake pressure',u:'kPa',max:110,f:b=>b[0]},
+ {k:'volt',pid:'AT',n:'Battery',u:'V',max:15,f:null}
+];
+const RPM={pid:'0C',f:b=>Math.round((b[0]*256+b[1])/4)},SPD={pid:'0D',f:b=>b[0]};
+const CODES={P0105:'Intake pressure sensor circuit',P0110:'Intake air temp sensor circuit',P0115:'Coolant temp sensor circuit',P0120:'Throttle position sensor circuit',P0122:'Throttle position sensor low',P0123:'Throttle position sensor high',P0130:'Oxygen sensor circuit',P0135:'Oxygen sensor heater circuit',P0201:'Injector circuit',P0335:'Crankshaft position sensor circuit',P0351:'Ignition coil circuit',P0500:'Vehicle speed sensor',P0505:'Idle speed control',P0560:'System voltage',P0562:'System voltage low',P0563:'System voltage high',P0601:'ECU memory error',P0627:'Fuel pump control circuit',P1500:'Speed sensor (maker-specific)',P1601:'Side stand switch (maker-specific)'};
+
+$('gauges').innerHTML=G.map(g=>`<div class="g"><small>${g.n}</small><div class="num" id="v_${g.k}"><span class="na">—</span></div><div class="meter"><i id="m_${g.k}"></i></div></div>`).join('');
+
+let dev,rx,tx,buf='',wait=null,live=false,demo=false,sup=new Set(),rec=false,rows=[],tMax=0,tRpm=0,cur={},timer;
+const log=t=>{const l=$('log');l.textContent+=t+'\n';l.scrollTop=l.scrollHeight};
+const status=(t,ok)=>{$('stt').textContent=t;$('dot').style.background=ok?'var(--ok)':'var(--bad)'};
+const btns=on=>{['bRead','bClear','bRec','bStop'].forEach(i=>$(i).disabled=!on);$('bConn').disabled=on;$('bDemo').disabled=on};
+
+const PROFILES=[
+ {s:'0000fff0-0000-1000-8000-00805f9b34fb',r:'0000fff1-0000-1000-8000-00805f9b34fb',w:'0000fff2-0000-1000-8000-00805f9b34fb'},
+ {s:'0000ffe0-0000-1000-8000-00805f9b34fb',r:'0000ffe1-0000-1000-8000-00805f9b34fb',w:'0000ffe1-0000-1000-8000-00805f9b34fb'},
+ {s:'e7810a71-73ae-499d-8c15-faa9aef0c3f2',r:'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f',w:'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f'},
+ {s:'000018f0-0000-1000-8000-00805f9b34fb',r:'00002af0-0000-1000-8000-00805f9b34fb',w:'00002af1-0000-1000-8000-00805f9b34fb'},
+ {s:'0000ae30-0000-1000-8000-00805f9b34fb',r:'0000ae02-0000-1000-8000-00805f9b34fb',w:'0000ae01-0000-1000-8000-00805f9b34fb'},
+ {s:'49535343-fe7d-4ae5-8fa9-9fafd205e455',r:'49535343-1e4d-4bd9-ba61-23c647249616',w:'49535343-8841-43f4-a8d4-ecbe34729bb3'}
+];
+
+// ---- Bluetooth transport: native plugin inside the APK, Web Bluetooth in Chrome ----
+const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+const BLE=NATIVE?Capacitor.Plugins.BluetoothLe:null;
+let nat=null; // {id,svc,rx,tx,wnr}
+const hex2txt=h=>{let t='';h=String(h).replace(/[^0-9a-f]/gi,'');for(let i=0;i+1<h.length;i+=2)t+=String.fromCharCode(parseInt(h.substr(i,2),16));return t};
+const txt2hex=t=>[...t].map(c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+function onText(t){
+  buf+=t;
+  if(buf.includes('>')&&wait){const r=buf.replace(/>/g,'').trim();buf='';const w=wait;wait=null;clearTimeout(w.t);w.ok(r)}
+}
+const onData=e=>onText(new TextDecoder().decode(e.target.value));
+function send(cmd,ms=2500){
+  return new Promise((ok,no)=>{
+    buf='';wait={ok,t:setTimeout(()=>{wait=null;ok('TIMEOUT')},ms)};
+    if(NATIVE){const o={deviceId:nat.id,service:nat.svc,characteristic:nat.tx,value:txt2hex(cmd+'\r')};(nat.wnr?BLE.writeWithoutResponse(o):BLE.write(o)).catch(no);return}
+    const d=new TextEncoder().encode(cmd+'\r');
+    (tx.properties.writeWithoutResponse?tx.writeValueWithoutResponse(d):tx.writeValue(d)).catch(no);
+  });
+}
+const bytesFor=(resp,mode,pid)=>{
+  const h=resp.replace(/[^0-9A-F]/gi,'').toUpperCase(),key=mode+pid,i=h.indexOf(key);
+  if(i<0)return null;const s=h.slice(i+key.length);const b=[];
+  for(let j=0;j+1<s.length&&b.length<4;j+=2)b.push(parseInt(s.substr(j,2),16));return b;
+};
+
+async function linkNative(){
+  await BLE.initialize({androidNeverForLocation:false});
+  const en=await BLE.isEnabled().catch(()=>({value:true}));
+  if(!en.value)throw new Error('Bluetooth is off. Turn it on and try again.');
+  const d=await BLE.requestDevice({optionalServices:PROFILES.map(p=>p.s)});
+  status('Connecting…',false);
+  await BLE.addListener('disconnected|'+d.deviceId,()=>stop('Adapter disconnected'));
+  await BLE.connect({deviceId:d.deviceId,timeout:15000});
+  const {services=[]}=await BLE.getServices({deviceId:d.deviceId});
+  const L=u=>String(u).toLowerCase();
+  let pick=null;
+  for(const p of PROFILES){const s=services.find(x=>L(x.uuid)===p.s);if(s){pick={svc:s.uuid,rx:p.r,tx:p.w,wnr:!!(s.characteristics||[]).find(c=>L(c.uuid)===p.w&&c.properties.writeWithoutResponse&&!c.properties.write)};log('Adapter profile: '+p.s.slice(4,8));break}}
+  if(!pick)for(const s of services){const cs=s.characteristics||[];
+    const n=cs.find(c=>c.properties.notify||c.properties.indicate),w=cs.find(c=>c.properties.write||c.properties.writeWithoutResponse);
+    if(n&&w){pick={svc:s.uuid,rx:n.uuid,tx:w.uuid,wnr:!w.properties.write};log('Adapter auto-detected on service '+s.uuid);break}}
+  if(!pick)throw new Error('Adapter service not found. Make sure it is your ELM327 and that no other app is connected to it.');
+  nat={id:d.deviceId,...pick};
+  await BLE.addListener(`notification|${nat.id}|${nat.svc}|${nat.rx}`,ev=>onText(hex2txt(ev&&ev.value||'')));
+  await BLE.startNotifications({deviceId:nat.id,service:nat.svc,characteristic:nat.rx});
+  dev={name:d.name||'adapter'};
+}
+
+async function linkWeb(){
+  if(!navigator.bluetooth)throw new Error('Bluetooth is not available here. Use the installed app, or open this page in Chrome on Android.');
+  dev=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:PROFILES.map(p=>p.s)});
+  status('Connecting…',false);
+  const gatt=await dev.gatt.connect();
+  rx=tx=null;
+  for(const p of PROFILES){try{const s=await gatt.getPrimaryService(p.s);rx=await s.getCharacteristic(p.r);tx=await s.getCharacteristic(p.w);log('Adapter profile: '+p.s.slice(4,8));break}catch(_){rx=tx=null}}
+  if(!rx){
+    const svcs=await gatt.getPrimaryServices().catch(()=>[]);
+    for(const s of svcs){const cs=await s.getCharacteristics().catch(()=>[]);
+      const n=cs.find(c=>c.properties.notify||c.properties.indicate),w=cs.find(c=>c.properties.write||c.properties.writeWithoutResponse);
+      if(n&&w){rx=n;tx=w;log('Adapter auto-detected on service '+s.uuid);break}}
+  }
+  if(!rx)throw new Error('Adapter service not found. Make sure it is a Bluetooth LE ELM327 and that no other app is connected to it.');
+  await rx.startNotifications();rx.addEventListener('characteristicvaluechanged',onData);
+  dev.addEventListener('gattserverdisconnected',()=>stop('Adapter disconnected'));
+}
+
+async function connect(){
+  try{
+    sup=new Set();
+    if(NATIVE)await linkNative();else await linkWeb();
+    for(const c of['ATZ','ATE0','ATL0','ATS0','ATH0','ATSP0']){log('> '+c);log(await send(c,c==='ATZ'?4000:2000))}
+    log('> 0100');const r=await send('0100',10000);log(r);
+    const b=bytesFor(r,'41','00');
+    if(!b){status('No answer from the ECU',false);log('Check the 3-pin cable and that the ignition is ON.');return}
+    const bits=((b[0]<<24)|(b[1]<<16)|(b[2]<<8)|b[3])>>>0;
+    for(let i=0;i<32;i++)if(bits&(1<<(31-i)))sup.add((i+1).toString(16).toUpperCase().padStart(2,'0'));
+    log('Supported PIDs: '+[...sup].join(' '));
+    log('> ATDPN');log(await send('ATDPN'));
+    live=true;btns(true);status('Connected: '+(dev.name||'adapter'),true);loop();
+  }catch(e){status('Not connected',false);log('Error: '+e.message)}
+}
+
+async function loop(){
+  while(live&&!demo){
+    for(const p of[RPM,SPD]){if(!live)return;if(sup.has(p.pid)){const b=bytesFor(await send('01'+p.pid),'41',p.pid);if(b)cur[p.pid]=p.f(b)}}
+    for(const g of G){if(!live)return;
+      if(g.pid==='AT'){const r=await send('ATRV');const v=parseFloat(r);if(!isNaN(v))cur.volt=v}
+      else if(sup.has(g.pid)){const b=bytesFor(await send('01'+g.pid),'41',g.pid);if(b)cur[g.k]=g.f(b)}}
+    draw();
+  }
+}
+
+function draw(){
+  const r=cur['0C'],s=cur['0D'];
+  $('rpm').textContent=r==null?'—':r.toLocaleString();
+  $('arc').setAttribute('stroke-dasharray',`${Math.min(100,(r||0)/100)} 100`);
+  $('spd').textContent=(s==null?'—':s)+' km/h';
+  for(const g of G){const v=cur[g.k];const el=$('v_'+g.k);
+    if(v==null)el.innerHTML='<span class="na">—</span>';
+    else{el.textContent=g.k==='volt'?v.toFixed(1):v;const u=document.createElement('u');u.textContent=g.u;el.append(u)}
+    $('m_'+g.k).style.width=v==null?'0':Math.max(0,Math.min(100,v/g.max*100))+'%';
+    if(g.k==='cool')$('m_cool').style.background=v>105?'var(--bad)':'var(--acc)';}
+  if(s!=null&&s>tMax)tMax=s;if(r!=null&&r>tRpm)tRpm=r;
+  $('tMax').textContent=tMax;$('tRpm').textContent=tRpm.toLocaleString();
+}
+
+function sample(){if(!rec)return;rows.push([new Date().toLocaleTimeString(),cur['0C']??'',cur['0D']??'',...G.map(g=>cur[g.k]??'')]);$('tN').textContent=rows.length;$('bCopy').disabled=false}
+timer=setInterval(sample,1000);
+
+function decode(resp,mode){
+  const lines=resp.split(/[\r\n]+/).map(l=>l.replace(/^\s*\d:/,'').replace(/[^0-9A-F]/gi,'').toUpperCase()).filter(Boolean);
+  let h=lines.join('');const i=h.indexOf(mode);if(i<0)return[];h=h.slice(i+2);
+  if(h.length%4===2)h=h.slice(2);
+  const out=[];
+  for(let j=0;j+3<h.length;j+=4){const w=h.substr(j,4);if(w==='0000')continue;const n=parseInt(w[0],16);
+    out.push('PCBU'[n>>2]+(n&3)+w.slice(1))}
+  return [...new Set(out)];
+}
+async function readCodes(){
+  $('dtcs').innerHTML='<p>Reading…</p>';
+  let list=[];
+  if(demo)list=[['P0115','stored'],['P0562','pending']];
+  else{
+    const a=await send('03',5000);log('> 03\n'+a);decode(a,'43').forEach(c=>list.push([c,'stored']));
+    const b=await send('07',5000);log('> 07\n'+b);decode(b,'47').forEach(c=>list.push([c,'pending']));
+  }
+  $('dtcs').innerHTML=list.length?list.map(([c,t])=>`<div class="dtc"><b>${c}</b><div>${CODES[c]||'Code not in the built-in list. Look it up in the NMAX service manual.'}<br><small style="color:var(--dim)">${t}</small></div></div>`).join(''):'<p style="color:var(--ok)">No fault codes found.</p>';
+}
+async function clearCodes(){
+  $('dlg').style.display='none';
+  if(!demo){const r=await send('04',5000);log('> 04\n'+r)}
+  $('dtcs').innerHTML='<p style="color:var(--ok)">Codes cleared. Read again to confirm.</p>';
+}
+
+function stop(msg){live=false;demo=false;try{if(NATIVE&&nat)BLE.disconnect({deviceId:nat.id}).catch(()=>{});else dev?.gatt?.disconnect()}catch(_){}btns(false);status(msg||'Not connected',false)}
+
+function startDemo(){
+  demo=true;live=true;btns(true);status('Demo mode (sample data)',true);log('Demo mode: values are simulated.');
+  let t=0;(function tick(){if(!demo)return;t+=.25;
+    const thr=Math.max(0,Math.sin(t/3))*85;
+    cur={'0C':Math.round(1600+thr*95+Math.random()*80),'0D':Math.round(thr*1.1),cool:Math.round(78+Math.min(14,t/4)),iat:34,tps:Math.round(thr),load:Math.round(20+thr*.7),map:Math.round(35+thr*.6),volt:13.6+Math.random()*.2};
+    draw();setTimeout(tick,250)})();
+}
+
+$('bConn').onclick=connect;
+$('bDemo').onclick=startDemo;
+$('bStop').onclick=()=>stop();
+$('bRead').onclick=readCodes;
+$('bClear').onclick=()=>$('dlg').style.display='grid';
+$('dYes').onclick=clearCodes;
+$('dNo').onclick=()=>$('dlg').style.display='none';
+$('bRec').onclick=()=>{rec=!rec;$('bRec').textContent=rec?'Stop recording':'Start recording'};
+$('bReset').onclick=()=>{rows=[];tMax=0;tRpm=0;$('tN').textContent=0;$('bCopy').disabled=true;draw()};
+$('bCopy').onclick=async()=>{
+  const csv=['time,rpm,speed_kmh,'+G.map(g=>g.k).join(','),...rows.map(r=>r.join(','))].join('\n');
+  try{await navigator.clipboard.writeText(csv);$('bCopy').textContent='Copied'}catch(_){$('bCopy').textContent='Copy blocked'}
+  setTimeout(()=>$('bCopy').textContent='Copy CSV',1500);
+};
+let ip;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ip=e;$('bInst').hidden=false});
+$('bInst').onclick=async()=>{if(!ip)return;ip.prompt();await ip.userChoice;ip=null;$('bInst').hidden=true};
+try{if(!NATIVE&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(_){}
+}
+</script>
+</body>
+</html>

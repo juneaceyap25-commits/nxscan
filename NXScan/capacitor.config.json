@@ -1,0 +1,15 @@
+{
+  "appId": "com.junace.nxscan",
+  "appName": "NX Scan",
+  "webDir": "www",
+  "plugins": {
+    "BluetoothLe": {
+      "displayStrings": {
+        "scanning": "Looking for your adapter…",
+        "cancel": "Cancel",
+        "availableDevices": "Bluetooth adapters nearby",
+        "noDeviceFound": "No adapter found. Is the ignition on?"
+      }
+    }
+  }
+}
