@@ -1,0 +1,38 @@
+name: Build NX Scan APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - name: Install packages
+        run: npm install
+      - name: Create Android project
+        run: npx cap add android
+      - name: Set app icon
+        run: |
+          R=android/app/src/main/res
+          rm -rf $R/mipmap-anydpi-v26
+          for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            cp resources/ic_$d.png $R/mipmap-$d/ic_launcher.png
+            cp resources/ic_$d.png $R/mipmap-$d/ic_launcher_round.png
+          done
+      - name: Copy app files
+        run: npx cap sync android
+      - name: Build APK
+        run: cd android && chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NXScan-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
